@@ -36,12 +36,12 @@ This document explains how to set up NFS mounts using 1Password for credential s
 
 The script checks the fields of an item before it uses them. It skips an item with a message when a check fails:
 
-- `server`: a host name or an address
+- `server`: a hostname or an address
 - `remote_path`: an absolute path without `..`, spaces or backslashes
 - `local_path`: an absolute path without `..` or backslashes, below `/Users` or `/Volumes`; no spaces when `add_to_fstab` is `true`
 - `options`: letters, digits and the characters `=`, `,`, `.`, `_`, `-` and `:`
 
-A mount point cannot be a home directory itself, a symbolic link, in the `Library` directory of a home directory, or below a directory whose name starts with a dot. To mount shares below another directory, add it to `ALLOWED_MOUNT_PARENTS` at the top of the script.
+A mount point cannot be a home directory itself, a symbolic link, the `Library` directory of a home directory or a place below it, or a path in which any part starts with a dot. To mount shares below another directory, add it to `ALLOWED_MOUNT_PARENTS` at the top of the script.
 
 ### Example Item
 

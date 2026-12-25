@@ -20,6 +20,9 @@
 #       - local_path: Local mount point (e.g., "/Users/username/mounts/data")
 #       - options: Mount options (e.g., "resvport,rw,noatime")
 #       - add_to_fstab: Whether to add to /etc/fstab (true/false)
+#   - The fields are checked before use, and an item that does not fit is skipped.
+#     local_path must be below a directory in ALLOWED_MOUNT_PARENTS (see Settings).
+#     README.nfs-mounts.md lists all field rules.
 #
 # Optional environment variable:
 #   NFS_MOUNT_VAULT: read items from this 1Password vault only
@@ -319,6 +322,7 @@ echo
 echo "To add new NFS mounts:"
 echo "1. Create a new item in 1Password with the tag 'nfs-mount'"
 echo "2. Add the required fields (server, remote_path, local_path)"
+echo "   local_path must be below one of: ${ALLOWED_MOUNT_PARENTS[*]}"
 echo "3. Run 'chezmoi apply' to apply the changes"
 echo
 echo "To view current mounts: mount | grep nfs"
