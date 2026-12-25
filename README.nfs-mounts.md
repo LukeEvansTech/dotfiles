@@ -10,6 +10,7 @@ This document explains how to set up NFS mounts using 1Password for credential s
    - Optional fields: `options`, `add_to_fstab`
 
 2. **Apply configuration**:
+
    ```bash
    chezmoi apply
    ```
@@ -31,9 +32,20 @@ This document explains how to set up NFS mounts using 1Password for credential s
 | `options`      | Mount options     | `resvport,rw,noatime` |
 | `add_to_fstab` | Add to /etc/fstab | `false`               |
 
+### Field Rules
+
+The script checks the fields of an item before it uses them. It skips an item with a message when a check fails:
+
+- `server`: a host name or an address
+- `remote_path`: an absolute path without `..`, spaces or backslashes
+- `local_path`: an absolute path without `..` or backslashes, below `/Users` or `/Volumes`; no spaces when `add_to_fstab` is `true`
+- `options`: letters, digits and the characters `=`, `,`, `.`, `_`, `-` and `:`
+
+A mount point cannot be a home directory itself, a symbolic link, in the `Library` directory of a home directory, or below a directory whose name starts with a dot. To mount shares below another directory, add it to `ALLOWED_MOUNT_PARENTS` at the top of the script.
+
 ### Example Item
 
-```
+```text
 Title: NFS Mount - Home Server
 Tag: nfs-mount
 
@@ -48,10 +60,14 @@ Fields:
 ## How It Works
 
 The script:
-1. Retrieves items with tag `nfs-mount` from 1Password
-2. Creates local mount points if needed
-3. Mounts NFS shares
-4. Optionally adds entries to /etc/fstab
+
+1. Retrieves items with tag `nfs-mount` from 1Password and checks their fields
+2. Shows the mounts and asks for confirmation
+3. Creates local mount points if needed
+4. Mounts NFS shares
+5. Optionally adds entries to /etc/fstab
+
+To read items from one vault only, set the environment variable `NFS_MOUNT_VAULT` to its name before you run `chezmoi apply`.
 
 ## Troubleshooting
 
@@ -62,7 +78,7 @@ The script:
 ## Management
 
 - **Add mount**: Create new 1Password item with tag `nfs-mount`
-- **Remove mount**: 
+- **Remove mount**:
   1. Delete 1Password item
   2. Unmount: `sudo umount /path/to/mount`
   3. Remove from fstab if added
