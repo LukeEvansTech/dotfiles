@@ -30,6 +30,7 @@ chmod +x setup.sh
 ```
 
 This script will:
+
 1. Install Xcode Command Line Tools
 2. Install Homebrew
 3. Install required CLI tools (chezmoi, 1password-cli)
@@ -48,16 +49,19 @@ If you prefer to set up manually:
 #### Steps
 
 1. Install chezmoi:
+
    ```bash
    brew install chezmoi
    ```
 
 2. Initialize with this repository:
+
    ```bash
    chezmoi init https://github.com/lukeevanstech/dotfiles.git
    ```
 
 3. Apply the configuration:
+
    ```bash
    chezmoi apply
    ```
@@ -110,9 +114,9 @@ If you prefer to set up manually:
   - Applications via Homebrew Casks
   - Fonts
 
-- `run_onchange_darwin-install-homebrew.sh.tmpl`: Installs and manages packages defined in homebrew.yaml
+- `run_onchange_darwin-install-packages.sh.tmpl`: Installs and manages packages defined in homebrew.yaml
   - Automatically installs new packages
-  - Removes packages no longer in the list
+  - Only removes packages dropped from a previously recorded list
   - Preserves system packages and dependencies
 
 ### NFS Mount Automation

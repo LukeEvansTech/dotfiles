@@ -1,119 +1,104 @@
 {{ if eq .chezmoi.os "darwin" -}}
 #!/bin/bash
+set -euo pipefail
 
-# Exit on errors during package installation, but handle errors during cleanup
-set -e
-
-echo "Installing and updating Homebrew packages..."
-
-# Create a temporary Brewfile
-brew bundle --file=/dev/stdin <<EOF
-{{ range .packages.darwin.brews -}}
-brew {{ . | quote }}
-{{ end -}}
-{{ range .packages.darwin.casks -}}
-cask {{ . | quote }}
-{{ end -}}
-EOF
-
-echo "Tidying up packages no longer in packages.yaml..."
-
-# Define system-level packages that should never be removed
-SYSTEM_PACKAGES=(
-  "ca-certificates"
-  "chezmoi"
-  "curl"
-  "git"
-  "openssl"
-  "vim"
-  "zsh"
-  # Add other system packages here
+# Keep the inventory private and serialize bundle, comparison and cleanup.
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/chezmoi/homebrew"
+state="$dir/managed"
+work="$dir/pending"
+(
+  umask 077
+  mkdir -p "$dir"
 )
-
-# Get list of desired packages from packages.yaml
-DESIRED_BREWS=(
-{{ range .packages.darwin.brews -}}
-  {{ . | quote }}
-{{ end -}}
-)
-
-DESIRED_CASKS=(
-{{ range .packages.darwin.casks -}}
-  {{ . | quote }}
-{{ end -}}
-)
-
-# Get currently installed packages
-INSTALLED_BREWS=($(brew list --formula -1))
-INSTALLED_CASKS=($(brew list --cask -1))
-
-# Function to check if a package is in an array
-contains() {
-  local package="$1"
-  shift
-  local arr=("$@")
-  
-  for item in "${arr[@]}"; do
-    if [[ "$item" == "$package" ]]; then
-      return 0
-    fi
-  done
-  return 1
+[[ -O "$dir" && ! -L "$dir" ]] || exit 1
+[[ ! -L "$state" && (! -e "$state" || (-f "$state" && -O "$state")) ]] || exit 1
+mkdir -m 700 "$work" || {
+  echo "Check for another Homebrew run in $work" >&2
+  exit 1
 }
+trap 'rm -f "$work"/*; rmdir "$work"' EXIT
 
-# Function to check if a package is a dependency of other packages
-is_dependency() {
-  local package="$1"
-  
-  # First check: Use uses command to see what depends on this package
-  if brew uses --installed "$package" | grep -q "."; then
-    return 0  # It is a dependency
-  fi
-  
-  # Second check: Try to uninstall with dry run to see if it would be refused
-  if brew uninstall --dry-run "$package" 2>&1 | grep -q "Refusing to uninstall"; then
-    return 0  # It is a dependency
-  fi
-  
-  # Third check: Check if it's a dependency of any desired package
-  for desired in "${DESIRED_BREWS[@]}"; do
-    if brew deps "$desired" 2>/dev/null | grep -q "^$package\$"; then
-      return 0  # It is a dependency of a desired package
-    fi
-  done
-  
-  return 1  # It is not a dependency
+# Require explicit lists, including [] for a deliberate empty list.
+cat >"$work/wanted" <<'PACKAGES'
+{{ range $kind, $items := dict "formula" .packages.darwin.brews "cask" .packages.darwin.casks -}}
+{{ if not (kindIs "slice" $items) }}{{ fail "Expected lists of Homebrew formulae and casks" }}{{ end -}}
+{{ range $items -}}
+{{ if not (and (kindIs "string" .) (regexMatch "^([a-zA-Z0-9][a-zA-Z0-9_+@.-]*/){0,2}[a-zA-Z0-9][a-zA-Z0-9_+@.-]*$" .)) }}{{ fail "Invalid Homebrew package name" }}{{ end -}}
+{{ $kind }} {{ . }}
+{{ end -}}
+{{ end -}}
+PACKAGES
+
+# Never let bundle cleanup or autoremove expand the set of removals.
+unset HOMEBREW_BUNDLE_INSTALL_CLEANUP HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP
+export HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+awk '{print ($1 == "formula" ? "brew" : "cask"), "\"" $2 "\""}' "$work/wanted" | brew bundle --file=-
+
+brew list --formula --full-name -1 >"$work/formula"
+brew list --cask --full-name -1 >"$work/cask"
+
+# Only remember exact installed matches. A missing, truncated or damaged
+# inventory cannot establish ownership, so start a new baseline in that case.
+record() {
+  cksum <"$1"
+  cat "$1"
 }
+: >"$work/previous"
+if [[ -f "$state" ]]; then
+  tail -n +2 "$state" >"$work/previous"
+  record "$work/previous" >"$work/check"
+  if ! cmp -s "$state" "$work/check"; then
+    echo "Ignoring damaged Homebrew inventory" >&2
+    : >"$work/previous"
+  fi
+fi
 
-# Temporarily disable exit on error for the cleanup section
-set +e
+# A tap spelling change must never remove a package that is still wanted.
+: >"$work/current"
+: >"$work/dropped"
+awk -v current="$work/current" -v dropped="$work/dropped" '
+  FILENAME == ARGV[1] { installed["formula " $0] = 1; next }
+  FILENAME == ARGV[2] { installed["cask " $0] = 1; next }
+  { name = $2; sub(/^.*\//, "", name) }
+  FILENAME == ARGV[3] {
+    wanted[$1, name] = 1
+    if ($0 in installed) print > current
+    next
+  }
+  ($0 in installed) && !(($1, name) in wanted) && !seen[$0]++ { print > dropped }
+' "$work/formula" "$work/cask" "$work/wanted" "$work/previous"
 
-# Remove brews that are no longer in packages.yaml, are not system packages, and are not dependencies
-for brew in "${INSTALLED_BREWS[@]}"; do
-  if ! contains "$brew" "${DESIRED_BREWS[@]}" && ! contains "$brew" "${SYSTEM_PACKAGES[@]}"; then
-    if is_dependency "$brew"; then
-      echo "Skipping removal of $brew: it's a dependency of other packages"
-    else
-      echo "Removing brew: $brew (no longer in packages.yaml)"
-      brew uninstall "$brew" || {
-        echo "Warning: Failed to remove $brew, it might be a dependency. Skipping."
-      }
+# Complete every dependency query before uninstalling anything.
+: >"$work/remove"
+if grep -q '^formula ' "$work/dropped"; then
+  set --
+  while read -r kind name; do
+    if [[ "$kind" == formula ]]; then set -- "$@" "$name"; fi
+  done <"$work/wanted"
+  : >"$work/deps"
+  if (($#)); then brew deps --union "$@" | sed 's|.*/||' >"$work/deps"; fi
+fi
+while read -r kind name; do
+  if [[ "$kind" == formula ]]; then
+    case ${name##*/} in
+      ca-certificates | chezmoi | curl | git | openssl | vim | zsh) continue ;;
+    esac
+    users=$(brew uses --installed "$name")
+    if [[ -n "$users" ]] || grep -Fxq "${name##*/}" "$work/deps"; then
+      continue
+    elif [[ $? != 1 ]]; then
+      exit 1
     fi
   fi
-done
+  echo "$kind $name" >>"$work/remove"
+done <"$work/dropped"
 
-# Remove casks that are no longer in packages.yaml
-for cask in "${INSTALLED_CASKS[@]}"; do
-  if ! contains "$cask" "${DESIRED_CASKS[@]}"; then
-    echo "Removing cask: $cask (no longer in packages.yaml)"
-    brew uninstall --cask "$cask" || {
-      echo "Warning: Failed to remove cask $cask. Skipping."
-    }
-  fi
-done
-
-# Re-enable exit on error
-set -e
-
-echo "Homebrew packages installation and cleanup complete!"
+# Consume each drop once. A failed uninstall must not give a later run
+# permission to delete a package the user may have reinstalled by hand.
+record "$work/current" >"$work/next"
+chmod 600 "$work/next"
+mv -f "$work/next" "$state"
+while read -r kind name; do
+  brew uninstall "--$kind" "$name" || echo "Could not remove $kind $name. Check it manually." >&2
+done <"$work/remove"
 {{ end -}}
