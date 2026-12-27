@@ -46,7 +46,10 @@
 # refused, and so are a home directory itself, the Library directory of a home
 # directory and any path with a part that starts with a dot. Add a parent here
 # if you mount shares somewhere else.
-ALLOWED_MOUNT_PARENTS=("/Users" "/Volumes")
+ALLOWED_MOUNT_PARENTS=("${HOME:?}/mnt" "$HOME/mounts" "/Volumes")
+DEFAULT_MOUNT_OPTIONS="resvport,rw,noatime"
+ALLOWED_MOUNT_FLAGS='^(resvport|rw|noatime|ro|nosuid|nodev|noowners|nolockd|noresvport|tcp|udp|hard|soft|intr|bg|nfc|noquota)$'
+ALLOWED_MOUNT_VALUES='^(vers=[34]|(rsize|wsize|timeo|retrans)=[0-9]+)$'
 
 # --- Functions --------------------------------------------------------------
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1"; }
@@ -121,11 +124,23 @@ is_allowed_mount_point() {
 	return 1
 }
 
+# Check every comma-separated option. read stops at a newline and drops a
+# final empty field, so check those cases before splitting.
+is_allowed_mount_options() {
+	local option
+	local -a fields
+	[[ -n $1 && $1 != *, && ! $1 =~ [[:cntrl:]] ]] || return 1
+	IFS=, read -r -a fields <<<"$1" || return 1
+	for option in "${fields[@]}"; do
+		[[ $option =~ $ALLOWED_MOUNT_FLAGS || $option =~ $ALLOWED_MOUNT_VALUES ]] || return 1
+	done
+	return 0
+}
+
 # Check the fields of one item. Prints the reason and fails if one is not usable.
 check_fields() {
 	local server="$1" remote_path="$2" local_path="$3" options="$4" add_to_fstab="$5"
 	local server_pattern='^[][A-Za-z0-9:][][A-Za-z0-9._:-]*$'
-	local options_pattern='^[A-Za-z0-9=,._:-]+$'
 	local resolved
 
 	if [ -z "$server" ] || [ -z "$remote_path" ] || [ -z "$local_path" ]; then
@@ -148,8 +163,8 @@ check_fields() {
 		echo "local_path contains a space, which /etc/fstab does not allow"
 		return 1
 	fi
-	if [[ ! $options =~ $options_pattern ]]; then
-		echo "options contains a character that NFS options do not use"
+	if ! is_allowed_mount_options "$options"; then
+		echo "options contains an unsupported flag or value (see Settings)"
 		return 1
 	fi
 	if [ -e "$local_path" ] && [ ! -d "$local_path" ]; then
@@ -232,7 +247,7 @@ while read -r item; do
 
 	# Accept a trailing slash and set default options if not specified
 	local_path="${local_path%/}"
-	options="${options:-resvport,rw,noatime}"
+	options="${options:-$DEFAULT_MOUNT_OPTIONS}"
 
 	if ! reason=$(check_fields "$server" "$remote_path" "$local_path" "$options" "$add_to_fstab"); then
 		error "$item_title: $reason. Skipping."

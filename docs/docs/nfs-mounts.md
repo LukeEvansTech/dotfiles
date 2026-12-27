@@ -55,10 +55,12 @@ Create items in 1Password with:
 - **Tag**: `nfs-mount`
 - **Fields**:
   - `server` - NFS server hostname/IP
-  - `share` - NFS export path
-  - `mount_point` - Local mount location
+  - `remote_path` - NFS export path
+  - `local_path` - Local mount location
   - `options` (optional) - Mount options
   - `add_to_fstab` (optional) - "true" or "false"
+
+Use the field names above when entering the examples. Map `share` to `remote_path` and `mount_point` to `local_path`.
 
 ### Example Entry
 
@@ -96,9 +98,19 @@ op item create \
 
 ## Mount Options
 
-Common NFS mount options:
+Set `local_path` to a full path **below** one of `$HOME/mnt`, `$HOME/mounts` or `/Volumes`.
+Expand the home directory in the item. The script checks the path again after resolving parent links.
+Persistent paths cannot contain spaces. To change the roots, edit `ALLOWED_MOUNT_PARENTS` in the script.
+
+Leave `options` blank for `resvport,rw,noatime` or join the entries below with commas, without spaces or empty entries.
+Use version 3 or 4 and decimal digits for buffer sizes, timeout and retransmissions.
+The script settings are `DEFAULT_MOUNT_OPTIONS`, `ALLOWED_MOUNT_FLAGS` and `ALLOWED_MOUNT_VALUES`.
 
 ### Basic Options
+- `resvport` - Use a reserved port
+- `noatime` - Skip access time updates
+- `nosuid` - Ignore set-user-ID and set-group-ID bits
+- `nodev` - Disable device files on the mount
 - `rw` - Read-write access
 - `ro` - Read-only access
 - `noowners` - Ignore ownership (for compatibility)
