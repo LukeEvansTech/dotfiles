@@ -38,10 +38,14 @@ The script checks the fields of an item before it uses them. It skips an item wi
 
 - `server`: a hostname or an address
 - `remote_path`: an absolute path without `..`, spaces or backslashes
-- `local_path`: an absolute path without `..` or backslashes, below `/Users` or `/Volumes`; no spaces when `add_to_fstab` is `true`
-- `options`: letters, digits and the characters `=`, `,`, `.`, `_`, `-` and `:`
+- `local_path`: an absolute path without `..` or backslashes, below `$HOME/mnt`, `$HOME/mounts` or `/Volumes`. Use the full path in the item. Spaces are allowed only when `add_to_fstab` is `false`
+- `options`: a comma-separated list without spaces or empty entries. Use the [supported flags and values](docs/docs/nfs-mounts.md#mount-options) or leave it blank for `resvport,rw,noatime`.
 
-A mount point cannot be a home directory itself, a symbolic link, the `Library` directory of a home directory or a place below it, or a path in which any part starts with a dot. To mount shares below another directory, add it to `ALLOWED_MOUNT_PARENTS` at the top of the script.
+A mount point cannot be a home directory itself, a symbolic link, the `Library` directory of a home directory or a place below it, or a path in which any part starts with a dot. Both the requested path and the path after resolving parent links must be below an entry in `ALLOWED_MOUNT_PARENTS`. Edit this list and the option settings at the top of the script to customise the defaults.
+
+The confirmation shows the path with parent links resolved. The script uses that path for the mount and any persistent entry. Choose separate destinations, since a mount cannot be inside another mount in the same list.
+
+For persistent mounts, the share, resolved destination and NFS type must match any existing entry for that share or destination in `/etc/fstab`. If the script asks you to review an entry, check its path before running setup again.
 
 ### Example Item
 

@@ -46,7 +46,10 @@
 # refused, and so are a home directory itself, the Library directory of a home
 # directory and any path with a part that starts with a dot. Add a parent here
 # if you mount shares somewhere else.
-ALLOWED_MOUNT_PARENTS=("/Users" "/Volumes")
+ALLOWED_MOUNT_PARENTS=("${HOME:?}/mnt" "$HOME/mounts" "/Volumes")
+DEFAULT_MOUNT_OPTIONS="resvport,rw,noatime"
+ALLOWED_MOUNT_FLAGS='^(resvport|rw|noatime|ro|nosuid|nodev|noowners|nolockd|noresvport|tcp|udp|hard|soft|intr|bg|nfc|noquota)$'
+ALLOWED_MOUNT_VALUES='^(vers=[34]|(rsize|wsize|timeo|retrans)=[0-9]+)$'
 
 # --- Functions --------------------------------------------------------------
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1"; }
@@ -84,12 +87,19 @@ resolve_parents() {
 	local rest="${1##*/}"
 
 	while [ -n "$parent" ] && [ ! -d "$parent" ]; do
+		[ ! -L "$parent" ] && [ ! -e "$parent" ] || return 1
 		rest="${parent##*/}/$rest"
 		parent="${parent%/*}"
 	done
 	parent=$(cd -P -- "${parent:-/}" 2>/dev/null && pwd -P) || return 1
 	printf '%s\n' "${parent%/}/$rest"
 }
+
+# Compare full path components without regard to case.
+overlaps() (
+	shopt -s nocasematch
+	[[ "$1/" == "$2/"* || "$2/" == "$1/"* ]]
+)
 
 # Check that a path is an absolute path without empty or ".." parts
 is_plain_absolute_path() {
@@ -114,11 +124,23 @@ is_allowed_mount_point() {
 	return 1
 }
 
+# Check every comma-separated option. read stops at a newline and drops a
+# final empty field, so check those cases before splitting.
+is_allowed_mount_options() {
+	local option
+	local -a fields
+	[[ -n $1 && $1 != *, && ! $1 =~ [[:cntrl:]] ]] || return 1
+	IFS=, read -r -a fields <<<"$1" || return 1
+	for option in "${fields[@]}"; do
+		[[ $option =~ $ALLOWED_MOUNT_FLAGS || $option =~ $ALLOWED_MOUNT_VALUES ]] || return 1
+	done
+	return 0
+}
+
 # Check the fields of one item. Prints the reason and fails if one is not usable.
 check_fields() {
 	local server="$1" remote_path="$2" local_path="$3" options="$4" add_to_fstab="$5"
 	local server_pattern='^[][A-Za-z0-9:][][A-Za-z0-9._:-]*$'
-	local options_pattern='^[A-Za-z0-9=,._:-]+$'
 	local resolved
 
 	if [ -z "$server" ] || [ -z "$remote_path" ] || [ -z "$local_path" ]; then
@@ -141,8 +163,12 @@ check_fields() {
 		echo "local_path contains a space, which /etc/fstab does not allow"
 		return 1
 	fi
-	if [[ ! $options =~ $options_pattern ]]; then
-		echo "options contains a character that NFS options do not use"
+	if ! is_allowed_mount_options "$options"; then
+		echo "options contains an unsupported flag or value (see Settings)"
+		return 1
+	fi
+	if [ -e "$local_path" ] && [ ! -d "$local_path" ]; then
+		echo "local_path exists and is not a directory"
 		return 1
 	fi
 	if [ -L "$local_path" ] || ! resolved=$(resolve_parents "$local_path") ||
@@ -221,12 +247,25 @@ while read -r item; do
 
 	# Accept a trailing slash and set default options if not specified
 	local_path="${local_path%/}"
-	options="${options:-resvport,rw,noatime}"
+	options="${options:-$DEFAULT_MOUNT_OPTIONS}"
 
 	if ! reason=$(check_fields "$server" "$remote_path" "$local_path" "$options" "$add_to_fstab"); then
 		error "$item_title: $reason. Skipping."
 		continue
 	fi
+
+	# Display and use the same physical destination. Check it again after confirmation.
+	local_path=$(resolve_parents "$local_path") || exit 1
+	if ! reason=$(check_fields "$server" "$remote_path" "$local_path" "$options" "$add_to_fstab"); then
+		error "$item_title: $reason. Skipping."
+		continue
+	fi
+	for other in "${local_paths[@]}"; do
+		if overlaps "$local_path" "$other"; then
+			error "Mount destinations overlap. Choose separate directories."
+			exit 1
+		fi
+	done
 
 	titles+=("$item_title")
 	servers+=("$server")
@@ -272,7 +311,7 @@ fi
 
 # Request administrative privileges
 info "Requesting administrative privileges"
-sudo -v
+sudo -v || exit 1
 # Keep-alive: update existing `sudo` time stamp until script has finished
 while true; do
 	sudo -n true
@@ -286,31 +325,57 @@ for i in "${!titles[@]}"; do
 	local_path="${local_paths[$i]}"
 	options="${mount_options[$i]}"
 
+	if [ -L "$local_path" ] || ! current=$(resolve_parents "$local_path") || [ "$current" != "$local_path" ]; then
+		error "Mount destination changed. Check the list again."
+		exit 1
+	fi
+	# Match active entries by their fields and leave existing destinations for manual review.
+	persisted=false
+	if [ "${fstab_flags[$i]}" = "yes" ] && [ -e /etc/fstab ]; then
+		while read -r source target fs_type _ || [ -n "$source" ]; do
+			[[ -z "$source" || "$source" == \#* ]] && continue
+			if [ "$source" = "$share" ] && [ "$target" = "$local_path" ] && [ "$fs_type" = nfs ]; then
+				persisted=true
+			elif [ "$source" = "$share" ] || [ "$target" = "$local_path" ]; then
+				error "Review the existing entry for this share or destination in /etc/fstab."
+				exit 1
+			fi
+		done </etc/fstab || exit 1
+	fi
 	info "Processing mount: ${titles[$i]}"
 
-	# Create local mount point if it doesn't exist
+	# Create parents separately so the last mkdir must create a new directory.
 	if [ ! -d "$local_path" ]; then
-		info "Creating mount point: $local_path"
-		execute "Created mount point: $local_path" sudo mkdir -p -- "$local_path"
-		execute "Set ownership for $local_path" sudo chown "$(whoami):staff" "$local_path"
+		execute "Created parent directories" sudo mkdir -p -- "${local_path%/*}" || exit 1
+		execute "Created mount point: $local_path" sudo mkdir -- "$local_path" || exit 1
+		[ -d "$local_path" ] && [ ! -L "$local_path" ] || exit 1
+		execute "Set ownership for $local_path" sudo chown -h "$(whoami):staff" "$local_path" || exit 1
 	fi
 
-	# Check if already mounted
-	if mount | grep -qF -- " on $local_path "; then
-		info "$local_path is already mounted. Skipping mount operation."
-	else
-		# Mount the NFS share
-		execute "Mounted $share to $local_path" sudo mount -t nfs -o "$options" "$share" "$local_path"
+	mounts=$(mount) || exit 1
+	if ! grep -qF -- " on $local_path (" <<<"$mounts"; then
+		execute "Mounted $share to $local_path" sudo mount -t nfs -o "$options" "$share" "$local_path" || exit 1
+		mounts=$(mount) || exit 1
+	fi
+	# Confirm the requested share and destination, including for existing mounts.
+	matched=false
+	while IFS= read -r line; do
+		case "$line" in
+		"$share on $local_path (nfs,"* | "$share on $local_path (nfs)") matched=true ;;
+		esac
+	done <<<"$mounts"
+	if [ "$matched" != true ]; then
+		error "Could not confirm the NFS mount at $local_path"
+		exit 1
 	fi
 
 	# Add to /etc/fstab if requested
 	if [ "${fstab_flags[$i]}" = "yes" ]; then
-		# Check if entry already exists in fstab
-		if grep -qF -- "$share" /etc/fstab; then
+		if [ "$persisted" = true ]; then
 			info "Entry for $share already exists in /etc/fstab. Skipping."
 		else
 			info "Adding entry to /etc/fstab for persistence"
-			execute "Added entry to /etc/fstab" append_to_fstab "$share $local_path nfs $options 0 0"
+			execute "Added entry to /etc/fstab" append_to_fstab "$share $local_path nfs $options 0 0" || exit 1
 		fi
 	fi
 done
