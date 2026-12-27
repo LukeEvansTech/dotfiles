@@ -35,10 +35,9 @@
 # "   - local_path: Local mount point"
 # "   - options: Mount options (optional, defaults to 'resvport,rw,noatime')"
 # "   - add_to_fstab: Whether to add to /etc/fstab (true/false)"
-# "3. Run this script again or 'chezmoi apply'"
 # Usage:
-#   chezmoi apply   # Apply configuration (script runs automatically)
-#   ./run_once_setup-nfs-mounts.sh  # Direct execution (requires admin privileges)
+#   chezmoi apply   # First run or changed script
+#   bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"   # Retry this script only
 # =============================================================================
 
 # --- Settings ---------------------------------------------------------------
@@ -214,12 +213,14 @@ if [ -n "${NFS_MOUNT_VAULT:-}" ]; then
 fi
 
 # Get all items with the tag "nfs-mount"
-nfs_items=$(op item list --tags "nfs-mount" "${vault_args[@]}" --format json)
-
-if [ -z "$nfs_items" ]; then
-	error "No NFS mount items found in 1Password. Please create items with the tag 'nfs-mount'."
-	info "See script header for required item structure."
+if ! nfs_items=$(op item list --tags "nfs-mount" "${vault_args[@]}" --format json) ||
+	! items=$(jq -cs 'if length == 1 and (.[0] | type == "array") then .[0][] else error("expected a list") end' <<<"$nfs_items"); then
+	error "Could not read the list of NFS mounts. Check access and retry."
 	exit 1
+fi
+if [ -z "$items" ]; then
+	info "No NFS mounts listed. After adding an item, run: bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
+	exit 0
 fi
 
 # Read and check every item. Nothing is changed on this machine here.
@@ -236,7 +237,11 @@ while read -r item; do
 	item_title="${item_title//[[:cntrl:]]/ }"
 
 	# Get detailed item information
-	item_details=$(op item get "$item_id" "${vault_args[@]}" --format json </dev/null)
+	if ! item_details=$(op item get "$item_id" "${vault_args[@]}" --format json </dev/null) ||
+		! jq -e '.fields | type == "array"' <<<"$item_details" >/dev/null; then
+		error "Could not read a mount item. Check access and retry."
+		exit 1
+	fi
 
 	# Extract fields
 	server=$(get_field "$item_details" "server")
@@ -277,10 +282,10 @@ while read -r item; do
 	else
 		fstab_flags+=("no")
 	fi
-done < <(jq -c '.[]' <<<"$nfs_items")
+done <<<"$items"
 
 if [ "${#titles[@]}" -eq 0 ]; then
-	info "No usable NFS mount items found. Nothing to do."
+	info "No usable NFS mounts. After correcting the fields, run: bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 	exit 0
 fi
 
@@ -305,7 +310,7 @@ echo
 read -p "Do you want to continue? (y/n) " -n 1 -r
 echo
 if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-	info "Operation canceled."
+	info "Operation canceled. To retry, run bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 	exit 0
 fi
 
@@ -388,7 +393,7 @@ echo "To add new NFS mounts:"
 echo "1. Create a new item in 1Password with the tag 'nfs-mount'"
 echo "2. Add the required fields (server, remote_path, local_path)"
 echo "   local_path must be below one of: ${ALLOWED_MOUNT_PARENTS[*]}"
-echo "3. Run 'chezmoi apply' to apply the changes"
+echo "3. Run bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 echo
 echo "To view current mounts: mount | grep nfs"
 echo "To manually unmount: sudo umount /path/to/mount"

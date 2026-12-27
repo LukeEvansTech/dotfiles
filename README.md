@@ -177,7 +177,7 @@ Edit `run_once_macos-defaults.sh.tmpl` to change macOS system preferences.
 
 1. Create a new item in 1Password with tag `nfs-mount`
 2. Add required fields (see `README.nfs-mounts.md` for details)
-3. Run `chezmoi apply`
+3. Run `bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"` to repeat just the mount setup. A successful `chezmoi apply` skips an unchanged script on later runs.
 
 ## Maintenance
 
