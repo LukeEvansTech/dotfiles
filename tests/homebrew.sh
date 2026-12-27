@@ -2,7 +2,7 @@
 # Run from the repository root with Bash and chezmoi. No apply or real brew.
 set -euo pipefail
 template=run_onchange_darwin-install-packages.sh.tmpl
-[[ ! -e run_onchange_darwin-install-homebrew.sh.tmpl ]]
+[[ ! -e run_onchange_darwin-install-homebrew.sh.tmpl ]] || exit 1
 chezmoi=$(command -v chezmoi)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -14,8 +14,8 @@ echo "$*" >>"$HOME/calls"
 if [[ "$1" == "$fail" ]]; then exit 1; fi
 case $1 in
   bundle)
-    [[ -z ${HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP-}${HOMEBREW_BUNDLE_INSTALL_CLEANUP-} ]]
-    [[ $HOMEBREW_NO_INSTALL_CLEANUP == 1 ]]
+    [[ -z ${HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP-}${HOMEBREW_BUNDLE_INSTALL_CLEANUP-} ]] || exit 1
+    [[ $HOMEBREW_NO_INSTALL_CLEANUP == 1 ]] || exit 1
     cat >"$HOME/Brewfile"
     ;;
   list)
@@ -24,14 +24,15 @@ case $1 in
       if [[ $fail == resolve ]]; then exit 1; fi
       case $5 in
         vendor/tap/same) echo same ;;
-        old-alias) echo old ;;
+        old-alias) if [[ $fail == retarget ]]; then echo newer; else echo old; fi ;;
+        openssl) echo openssl@3 ;;
         app-alias) echo old-app ;;
         *) exit 1 ;;
       esac
       exit
     fi
     case $2 in
-      --formula) printf '%s\n' keep manual old protected-lib git in-use same ;;
+      --formula) printf '%s\n' keep manual old newer protected-lib git in-use same openssl@3 ;;
       --cask) printf '%s\n' unrelated old-app same ;;
     esac
     ;;
@@ -39,7 +40,7 @@ case $1 in
   uses) cat >/dev/null; if [[ $3 == in-use ]]; then echo manual; fi ;;
   uninstall)
     cat >/dev/null
-    [[ $HOMEBREW_NO_AUTOREMOVE == 1 ]]
+    [[ $HOMEBREW_NO_AUTOREMOVE == 1 ]] || exit 1
     echo "$2 $3" >>"$HOME/removals"
     ;;
   *) exit 1 ;;
@@ -62,31 +63,35 @@ run() {
 		/bin/bash "$tmp/script"
 }
 
-initial='brews: [keep, old, git, protected-lib, in-use, same], casks: [old-app]'
+initial='brews: [keep, old, openssl, git, protected-lib, in-use, same], casks: [old-app]'
 later='brews: [keep], casks: []'
 state="$tmp/home/.local/state/chezmoi/homebrew/managed"
 render "$initial"
 run
-[[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 && ! -s "$tmp/home/removals" ]]
+[[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 && ! -s "$tmp/home/removals" ]] || exit 1
 grep -Fxq 'brew "keep"' "$tmp/home/Brewfile"
 grep -Fxq 'cask "old-app"' "$tmp/home/Brewfile"
 cp "$state" "$tmp/baseline"
 
-render 'brews: [keep, old-alias, git, protected-lib, in-use, same], casks: [app-alias]'
+render 'brews: [keep, old-alias, openssl, git, protected-lib, in-use, same], casks: [app-alias]'
 if run resolve; then exit 1; fi
 cmp "$tmp/baseline" "$state"
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 run
-[[ ! -s "$tmp/home/removals" ]]
-grep -Fxq 'formula old' "$state"
-grep -Fxq 'cask old-app' "$state"
+[[ ! -s "$tmp/home/removals" ]] || exit 1
+grep -Fxq 'formula old-alias old' "$state"
+grep -Fxq 'cask app-alias old-app' "$state"
 cp "$state" "$tmp/baseline"
+run retarget
+[[ ! -s "$tmp/home/removals" ]] || exit 1
+grep -Fxq 'formula old-alias newer' "$state"
+cp "$tmp/baseline" "$state"
 
 render "$later"
 for failure in bundle list cask-list deps uses; do
 	if run "$failure"; then exit 1; fi
 	cmp "$tmp/baseline" "$state"
-	[[ ! -s "$tmp/home/removals" ]]
+	[[ ! -s "$tmp/home/removals" ]] || exit 1
 done
 mkdir "${state%/*}/pending"
 if run 2>/dev/null; then exit 1; fi
@@ -94,33 +99,34 @@ rmdir "${state%/*}/pending"
 cmp "$tmp/baseline" "$state"
 run >"$tmp/log"
 grep -Fq 'Keeping dependency in-use' "$tmp/log"
+grep -Fq 'Keeping protected formula openssl@3' "$tmp/log"
 grep -Fq 'Keeping protected formula git' "$tmp/log"
-[[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 ]]
+[[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 ]] || exit 1
 printf '%s\n' '--cask old-app' '--formula old' '--formula same' >"$tmp/expected"
 LC_ALL=C sort "$tmp/home/removals" | diff -u "$tmp/expected" -
 run
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 
 render 'brews: [keep, same], casks: []'
 run
 render 'brews: [keep, vendor/tap/same], casks: []'
 run
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 
 render "$later"
 cp "$tmp/baseline" "$state"
 run uninstall 2>/dev/null
 grep -q '^uninstall ' "$tmp/home/calls"
 run
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 
 cp "$tmp/baseline" "$state"
 echo 'formula manual' >>"$state"
 run
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 rm "$state"
 run
-[[ ! -s "$tmp/home/removals" ]]
+[[ ! -s "$tmp/home/removals" ]] || exit 1
 if render 'brews: []' 2>/dev/null; then exit 1; fi
 if render 'brews: [--force], casks: []' 2>/dev/null; then exit 1; fi
 echo 'Homebrew cleanup tests passed'

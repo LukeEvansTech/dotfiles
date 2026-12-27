@@ -40,20 +40,21 @@ brew list --cask --full-name -1 >"$work/cask"
 # Resolve names that bundle accepts as aliases. A change from the canonical
 # name to an alias must not uninstall the same package. If a requested name
 # cannot be accounted for in the inventory, stop before changing anything.
-cp "$work/wanted" "$work/resolved"
+: >"$work/resolved"
 while read -r kind name; do
   if grep -Fxq "$name" "$work/$kind"; then
-    continue
-  elif [[ $? != 1 ]]; then
+    canonical=$name
+  elif [[ $? == 1 ]]; then
+    canonical=$(brew list "--$kind" --full-name -1 "$name" </dev/null)
+  else
     exit 1
   fi
-  canonical=$(brew list "--$kind" --full-name -1 "$name" </dev/null)
   if [[ ! $canonical =~ ^[a-zA-Z0-9][a-zA-Z0-9_+@./-]*$ ]] ||
     ! grep -Fxq "$canonical" "$work/$kind"; then
     echo "Cannot verify $kind $name in the installed inventory" >&2
     exit 1
   fi
-  echo "$kind $canonical" >>"$work/resolved"
+  echo "$kind $name $canonical" >>"$work/resolved"
 done <"$work/wanted"
 
 # Only remember exact installed matches. A missing, truncated or damaged
@@ -72,20 +73,20 @@ if [[ -f "$state" ]]; then
   fi
 fi
 
-# A tap spelling change must never remove a package that is still wanted.
-: >"$work/current"
-: >"$work/dropped"
-awk -v current="$work/current" -v dropped="$work/dropped" '
-  FILENAME == ARGV[1] { installed["formula " $0] = 1; next }
-  FILENAME == ARGV[2] { installed["cask " $0] = 1; next }
-  { name = $2; sub(/^.*\//, "", name) }
+# Remember the requested spelling as well as its installed target. A moving
+# alias is not an explicit drop. A switch of spelling or tap is not one either.
+cp "$work/resolved" "$work/current"
+awk '
+  function base(name) { sub(/^.*\//, "", name); return name }
+  FILENAME == ARGV[1] { installed["formula", $0] = 1; next }
+  FILENAME == ARGV[2] { installed["cask", $0] = 1; next }
   FILENAME == ARGV[3] {
-    wanted[$1, name] = 1
-    if (($0 in installed) && !recorded[$0]++) print > current
+    wanted[$1, base($2)] = wanted[$1, base($3)] = 1
     next
   }
-  ($0 in installed) && !(($1, name) in wanted) && !seen[$0]++ { print > dropped }
-' "$work/formula" "$work/cask" "$work/resolved" "$work/previous"
+  NF == 3 && (($1, $3) in installed) && !(($1, base($2)) in wanted) &&
+    !(($1, base($3)) in wanted) && !seen[$1, $3]++ { print $1, $3 }
+' "$work/formula" "$work/cask" "$work/resolved" "$work/previous" >"$work/dropped"
 
 # Complete every dependency query before uninstalling anything.
 : >"$work/remove"
@@ -100,7 +101,7 @@ fi
 while read -r kind name; do
   if [[ "$kind" == formula ]]; then
     case ${name##*/} in
-      ca-certificates | chezmoi | curl | git | openssl | vim | zsh)
+      ca-certificates | chezmoi | curl | git | openssl | openssl@* | vim | zsh)
         echo "Keeping protected formula $name"
         continue
         ;;
