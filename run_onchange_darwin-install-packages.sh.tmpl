@@ -37,6 +37,25 @@ awk '{print ($1 == "formula" ? "brew" : "cask"), "\"" $2 "\""}' "$work/wanted" |
 brew list --formula --full-name -1 >"$work/formula"
 brew list --cask --full-name -1 >"$work/cask"
 
+# Resolve names that bundle accepts as aliases. A change from the canonical
+# name to an alias must not uninstall the same package. If a requested name
+# cannot be accounted for in the inventory, stop before changing anything.
+cp "$work/wanted" "$work/resolved"
+while read -r kind name; do
+  if grep -Fxq "$name" "$work/$kind"; then
+    continue
+  elif [[ $? != 1 ]]; then
+    exit 1
+  fi
+  canonical=$(brew list "--$kind" --full-name -1 "$name" </dev/null)
+  if [[ ! $canonical =~ ^[a-zA-Z0-9][a-zA-Z0-9_+@./-]*$ ]] ||
+    ! grep -Fxq "$canonical" "$work/$kind"; then
+    echo "Cannot verify $kind $name in the installed inventory" >&2
+    exit 1
+  fi
+  echo "$kind $canonical" >>"$work/resolved"
+done <"$work/wanted"
+
 # Only remember exact installed matches. A missing, truncated or damaged
 # inventory cannot establish ownership, so start a new baseline in that case.
 record() {
@@ -62,11 +81,11 @@ awk -v current="$work/current" -v dropped="$work/dropped" '
   { name = $2; sub(/^.*\//, "", name) }
   FILENAME == ARGV[3] {
     wanted[$1, name] = 1
-    if ($0 in installed) print > current
+    if (($0 in installed) && !recorded[$0]++) print > current
     next
   }
   ($0 in installed) && !(($1, name) in wanted) && !seen[$0]++ { print > dropped }
-' "$work/formula" "$work/cask" "$work/wanted" "$work/previous"
+' "$work/formula" "$work/cask" "$work/resolved" "$work/previous"
 
 # Complete every dependency query before uninstalling anything.
 : >"$work/remove"
@@ -81,15 +100,20 @@ fi
 while read -r kind name; do
   if [[ "$kind" == formula ]]; then
     case ${name##*/} in
-      ca-certificates | chezmoi | curl | git | openssl | vim | zsh) continue ;;
+      ca-certificates | chezmoi | curl | git | openssl | vim | zsh)
+        echo "Keeping protected formula $name"
+        continue
+        ;;
     esac
-    users=$(brew uses --installed "$name")
+    users=$(brew uses --installed "$name" </dev/null)
     if [[ -n "$users" ]] || grep -Fxq "${name##*/}" "$work/deps"; then
+      echo "Keeping dependency $name"
       continue
     elif [[ $? != 1 ]]; then
       exit 1
     fi
   fi
+  echo "Scheduled for removal: $kind $name"
   echo "$kind $name" >>"$work/remove"
 done <"$work/dropped"
 
@@ -99,6 +123,6 @@ record "$work/current" >"$work/next"
 chmod 600 "$work/next"
 mv -f "$work/next" "$state"
 while read -r kind name; do
-  brew uninstall "--$kind" "$name" || echo "Could not remove $kind $name. Check it manually." >&2
+  brew uninstall "--$kind" "$name" </dev/null || echo "Could not remove $kind $name. Check it manually." >&2
 done <"$work/remove"
 {{ end -}}

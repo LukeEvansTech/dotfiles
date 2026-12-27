@@ -19,14 +19,26 @@ case $1 in
     cat >"$HOME/Brewfile"
     ;;
   list)
+    if [[ $2 == --cask && $fail == cask-list ]]; then exit 1; fi
+    if [[ $# == 5 ]]; then
+      if [[ $fail == resolve ]]; then exit 1; fi
+      case $5 in
+        vendor/tap/same) echo same ;;
+        old-alias) echo old ;;
+        app-alias) echo old-app ;;
+        *) exit 1 ;;
+      esac
+      exit
+    fi
     case $2 in
       --formula) printf '%s\n' keep manual old protected-lib git in-use same ;;
       --cask) printf '%s\n' unrelated old-app same ;;
     esac
     ;;
   deps) echo protected-lib ;;
-  uses) if [[ $3 == in-use ]]; then echo manual; fi ;;
+  uses) cat >/dev/null; if [[ $3 == in-use ]]; then echo manual; fi ;;
   uninstall)
+    cat >/dev/null
     [[ $HOMEBREW_NO_AUTOREMOVE == 1 ]]
     echo "$2 $3" >>"$HOME/removals"
     ;;
@@ -60,13 +72,29 @@ grep -Fxq 'brew "keep"' "$tmp/home/Brewfile"
 grep -Fxq 'cask "old-app"' "$tmp/home/Brewfile"
 cp "$state" "$tmp/baseline"
 
+render 'brews: [keep, old-alias, git, protected-lib, in-use, same], casks: [app-alias]'
+if run resolve; then exit 1; fi
+cmp "$tmp/baseline" "$state"
+[[ ! -s "$tmp/home/removals" ]]
+run
+[[ ! -s "$tmp/home/removals" ]]
+grep -Fxq 'formula old' "$state"
+grep -Fxq 'cask old-app' "$state"
+cp "$state" "$tmp/baseline"
+
 render "$later"
-for failure in bundle list deps uses; do
+for failure in bundle list cask-list deps uses; do
 	if run "$failure"; then exit 1; fi
 	cmp "$tmp/baseline" "$state"
 	[[ ! -s "$tmp/home/removals" ]]
 done
-run
+mkdir "${state%/*}/pending"
+if run 2>/dev/null; then exit 1; fi
+rmdir "${state%/*}/pending"
+cmp "$tmp/baseline" "$state"
+run >"$tmp/log"
+grep -Fq 'Keeping dependency in-use' "$tmp/log"
+grep -Fq 'Keeping protected formula git' "$tmp/log"
 [[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 ]]
 printf '%s\n' '--cask old-app' '--formula old' '--formula same' >"$tmp/expected"
 LC_ALL=C sort "$tmp/home/removals" | diff -u "$tmp/expected" -

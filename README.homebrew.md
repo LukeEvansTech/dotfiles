@@ -48,7 +48,9 @@ The first successful run records the configured packages whose type and full
 name match the installed inventory. It removes nothing. Later runs consider
 only recorded entries explicitly dropped from the configuration. Packages
 installed by hand outside those lists are left alone. Protected tools such as
-Git and dependencies stay installed.
+Git and dependencies stay installed. A change to a Homebrew alias keeps the
+same package. If the installed name cannot be verified, cleanup stops.
+The script does not force removal of older versions or retry skipped packages.
 
 The private record lives at `$XDG_STATE_HOME/chezmoi/homebrew/managed`, under
 `~/.local/state` by default. A missing or damaged record starts a fresh
