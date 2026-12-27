@@ -53,6 +53,11 @@ same package. If an alias changes its target, the old target stays installed.
 If the installed name cannot be verified, cleanup stops.
 The script does not force removal of older versions or retry skipped packages.
 
+Homebrew reads `brew.env` again on every call. The script stops before
+installation if a file can turn on bundle cleanup, override the cleanup
+safeguards or redirect the configuration directory. Set a custom directory
+in the shell instead. Homebrew can clean up older versions outside this run.
+
 The private record lives at `$XDG_STATE_HOME/chezmoi/homebrew/managed`, under
 `~/.local/state` by default. A missing or damaged record starts a fresh
 baseline. If installation or a dependency check fails, fix the error and run

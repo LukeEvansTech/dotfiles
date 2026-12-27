@@ -13,6 +13,7 @@ set -eu
 echo "$*" >>"$HOME/calls"
 if [[ "$1" == "$fail" ]]; then exit 1; fi
 case $1 in
+  --prefix) echo "$HOME/prefix" ;;
   bundle)
     [[ -z ${HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP-}${HOMEBREW_BUNDLE_INSTALL_CLEANUP-} ]] || exit 1
     [[ $HOMEBREW_NO_INSTALL_CLEANUP == 1 ]] || exit 1
@@ -73,6 +74,18 @@ grep -Fxq 'brew "keep"' "$tmp/home/Brewfile"
 grep -Fxq 'cask "old-app"' "$tmp/home/Brewfile"
 cp "$state" "$tmp/baseline"
 
+# Homebrew reads these overrides even after the caller unsets cleanup flags.
+for config in "$tmp/home/.homebrew" "$tmp/home/prefix/etc/homebrew"; do
+	mkdir -p "$config"
+	for setting in HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP=1 HOMEBREW_BUNDLE_INSTALL_CLEANUP=1 HOMEBREW_NO_AUTOREMOVE= HOMEBREW_XDG_CONFIG_HOME=/other; do
+		echo "$setting" >"$config/brew.env"
+		if run 2>/dev/null; then exit 1; fi
+		if grep -q '^bundle ' "$tmp/home/calls"; then exit 1; fi
+		cmp "$tmp/baseline" "$state"
+	done
+	printf '%s\n' '# HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP=1' 'HOMEBREW_NO_AUTOREMOVE=1' >"$config/brew.env"
+done
+
 render 'brews: [keep, old-alias, openssl, git, protected-lib, in-use, same], casks: [app-alias]'
 if run resolve; then exit 1; fi
 cmp "$tmp/baseline" "$state"
@@ -88,7 +101,13 @@ grep -Fxq 'formula old-alias newer' "$state"
 cp "$tmp/baseline" "$state"
 
 render "$later"
-for failure in bundle list cask-list deps uses; do
+rm "$state"
+ln -s "$tmp/baseline" "$state"
+if run; then exit 1; fi
+[[ ! -s "$tmp/home/calls" ]] || exit 1
+rm "$state"
+cp "$tmp/baseline" "$state"
+for failure in --prefix bundle list cask-list deps uses; do
 	if run "$failure"; then exit 1; fi
 	cmp "$tmp/baseline" "$state"
 	[[ ! -s "$tmp/home/removals" ]] || exit 1

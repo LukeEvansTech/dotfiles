@@ -32,6 +32,22 @@ PACKAGES
 # Never let bundle cleanup or autoremove expand the set of removals.
 unset HOMEBREW_BUNDLE_INSTALL_CLEANUP HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP
 export HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+# Homebrew reloads brew.env on each invocation, overriding the shell.
+prefix=$(brew --prefix)
+[[ $prefix == /* ]] || exit 1
+config=${XDG_CONFIG_HOME:-${HOMEBREW_XDG_CONFIG_HOME:-}}
+user_dir=${config:+$config/homebrew}
+for file in /etc/homebrew/brew.env "$prefix/etc/homebrew/brew.env" "${user_dir:-$HOME/.homebrew}/brew.env"; do
+  [[ -r "$file" ]] || continue
+  if [[ ! -f "$file" ]] || ! awk '
+    /^[[:space:]]*HOMEBREW_BUNDLE_(FORCE_)?INSTALL_CLEANUP/ {exit 1}
+    /^[[:space:]]*HOMEBREW_NO_(AUTOREMOVE|INSTALL_CLEANUP)=1[[:space:]]*$/ {next}
+    /^[[:space:]]*HOMEBREW_(NO_AUTOREMOVE|NO_INSTALL_CLEANUP|XDG_CONFIG_HOME)/ {exit 1}
+  ' "$file"; then
+    echo "Check cleanup settings and configuration paths in $file before running bundle" >&2
+    exit 1
+  fi
+done
 awk '{print ($1 == "formula" ? "brew" : "cask"), "\"" $2 "\""}' "$work/wanted" | brew bundle --file=-
 
 brew list --formula --full-name -1 >"$work/formula"
