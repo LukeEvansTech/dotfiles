@@ -43,6 +43,10 @@ The script checks the fields of an item before it uses them. It skips an item wi
 
 A mount point cannot be a home directory itself, a symbolic link, the `Library` directory of a home directory or a place below it, or a path in which any part starts with a dot. To mount shares below another directory, add it to `ALLOWED_MOUNT_PARENTS` at the top of the script.
 
+The confirmation shows the path with parent links resolved. The script uses that path for the mount and any persistent entry. Choose separate destinations, since a mount cannot be inside another mount in the same list.
+
+For persistent mounts, the share, resolved destination and NFS type must match any existing entry for that share or destination in `/etc/fstab`. If the script asks you to review an entry, check its path before running setup again.
+
 ### Example Item
 
 ```text

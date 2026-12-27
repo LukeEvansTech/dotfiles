@@ -84,12 +84,19 @@ resolve_parents() {
 	local rest="${1##*/}"
 
 	while [ -n "$parent" ] && [ ! -d "$parent" ]; do
+		[ ! -L "$parent" ] && [ ! -e "$parent" ] || return 1
 		rest="${parent##*/}/$rest"
 		parent="${parent%/*}"
 	done
 	parent=$(cd -P -- "${parent:-/}" 2>/dev/null && pwd -P) || return 1
 	printf '%s\n' "${parent%/}/$rest"
 }
+
+# Compare full path components without regard to case.
+overlaps() (
+	shopt -s nocasematch
+	[[ "$1/" == "$2/"* || "$2/" == "$1/"* ]]
+)
 
 # Check that a path is an absolute path without empty or ".." parts
 is_plain_absolute_path() {
@@ -232,6 +239,19 @@ while read -r item; do
 		continue
 	fi
 
+	# Display and use the same physical destination. Check it again after confirmation.
+	local_path=$(resolve_parents "$local_path") || exit 1
+	if ! reason=$(check_fields "$server" "$remote_path" "$local_path" "$options" "$add_to_fstab"); then
+		error "$item_title: $reason. Skipping."
+		continue
+	fi
+	for other in "${local_paths[@]}"; do
+		if overlaps "$local_path" "$other"; then
+			error "Mount destinations overlap. Choose separate directories."
+			exit 1
+		fi
+	done
+
 	titles+=("$item_title")
 	servers+=("$server")
 	remote_paths+=("$remote_path")
@@ -290,6 +310,23 @@ for i in "${!titles[@]}"; do
 	local_path="${local_paths[$i]}"
 	options="${mount_options[$i]}"
 
+	if [ -L "$local_path" ] || ! current=$(resolve_parents "$local_path") || [ "$current" != "$local_path" ]; then
+		error "Mount destination changed. Check the list again."
+		exit 1
+	fi
+	# Match active entries by their fields and leave existing destinations for manual review.
+	persisted=false
+	if [ "${fstab_flags[$i]}" = "yes" ] && [ -e /etc/fstab ]; then
+		while read -r source target fs_type _ || [ -n "$source" ]; do
+			[[ -z "$source" || "$source" == \#* ]] && continue
+			if [ "$source" = "$share" ] && [ "$target" = "$local_path" ] && [ "$fs_type" = nfs ]; then
+				persisted=true
+			elif [ "$source" = "$share" ] || [ "$target" = "$local_path" ]; then
+				error "Review the existing entry for this share or destination in /etc/fstab."
+				exit 1
+			fi
+		done </etc/fstab || exit 1
+	fi
 	info "Processing mount: ${titles[$i]}"
 
 	# Create parents separately so the last mkdir must create a new directory.
@@ -319,8 +356,7 @@ for i in "${!titles[@]}"; do
 
 	# Add to /etc/fstab if requested
 	if [ "${fstab_flags[$i]}" = "yes" ]; then
-		# Check if entry already exists in fstab
-		if grep -qF -- "$share" /etc/fstab; then
+		if [ "$persisted" = true ]; then
 			info "Entry for $share already exists in /etc/fstab. Skipping."
 		else
 			info "Adding entry to /etc/fstab for persistence"
