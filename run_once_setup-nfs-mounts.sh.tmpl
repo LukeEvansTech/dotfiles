@@ -219,7 +219,7 @@ if ! nfs_items=$(op item list --tags "nfs-mount" "${vault_args[@]}" --format jso
 	exit 1
 fi
 if [ -z "$items" ]; then
-	info 'No NFS mounts listed. After adding an item, run: bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"'
+	info "No NFS mounts listed. After adding an item, run: bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 	exit 0
 fi
 
@@ -285,7 +285,7 @@ while read -r item; do
 done <<<"$items"
 
 if [ "${#titles[@]}" -eq 0 ]; then
-	info 'No usable NFS mounts. After correcting the fields, run: bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"'
+	info "No usable NFS mounts. After correcting the fields, run: bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 	exit 0
 fi
 
@@ -310,7 +310,7 @@ echo
 read -p "Do you want to continue? (y/n) " -n 1 -r
 echo
 if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-	info 'Operation canceled. To retry, run bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"'
+	info "Operation canceled. To retry, run bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 	exit 0
 fi
 
@@ -393,7 +393,7 @@ echo "To add new NFS mounts:"
 echo "1. Create a new item in 1Password with the tag 'nfs-mount'"
 echo "2. Add the required fields (server, remote_path, local_path)"
 echo "   local_path must be below one of: ${ALLOWED_MOUNT_PARENTS[*]}"
-echo '3. Run bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"'
+echo "3. Run bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
 echo
 echo "To view current mounts: mount | grep nfs"
 echo "To manually unmount: sudo umount /path/to/mount"
