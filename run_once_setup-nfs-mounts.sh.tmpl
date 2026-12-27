@@ -145,6 +145,10 @@ check_fields() {
 		echo "options contains a character that NFS options do not use"
 		return 1
 	fi
+	if [ -e "$local_path" ] && [ ! -d "$local_path" ]; then
+		echo "local_path exists and is not a directory"
+		return 1
+	fi
 	if [ -L "$local_path" ] || ! resolved=$(resolve_parents "$local_path") ||
 		! is_allowed_mount_point "$local_path" || ! is_allowed_mount_point "$resolved"; then
 		echo "local_path is not an allowed mount point (see ALLOWED_MOUNT_PARENTS)"
@@ -272,7 +276,7 @@ fi
 
 # Request administrative privileges
 info "Requesting administrative privileges"
-sudo -v
+sudo -v || exit 1
 # Keep-alive: update existing `sudo` time stamp until script has finished
 while true; do
 	sudo -n true
@@ -288,19 +292,29 @@ for i in "${!titles[@]}"; do
 
 	info "Processing mount: ${titles[$i]}"
 
-	# Create local mount point if it doesn't exist
+	# Create parents separately so the last mkdir must create a new directory.
 	if [ ! -d "$local_path" ]; then
-		info "Creating mount point: $local_path"
-		execute "Created mount point: $local_path" sudo mkdir -p -- "$local_path"
-		execute "Set ownership for $local_path" sudo chown "$(whoami):staff" "$local_path"
+		execute "Created parent directories" sudo mkdir -p -- "${local_path%/*}" || exit 1
+		execute "Created mount point: $local_path" sudo mkdir -- "$local_path" || exit 1
+		[ -d "$local_path" ] && [ ! -L "$local_path" ] || exit 1
+		execute "Set ownership for $local_path" sudo chown -h "$(whoami):staff" "$local_path" || exit 1
 	fi
 
-	# Check if already mounted
-	if mount | grep -qF -- " on $local_path "; then
-		info "$local_path is already mounted. Skipping mount operation."
-	else
-		# Mount the NFS share
-		execute "Mounted $share to $local_path" sudo mount -t nfs -o "$options" "$share" "$local_path"
+	mounts=$(mount) || exit 1
+	if ! grep -qF -- " on $local_path (" <<<"$mounts"; then
+		execute "Mounted $share to $local_path" sudo mount -t nfs -o "$options" "$share" "$local_path" || exit 1
+		mounts=$(mount) || exit 1
+	fi
+	# Confirm the requested share and destination, including for existing mounts.
+	matched=false
+	while IFS= read -r line; do
+		case "$line" in
+		"$share on $local_path (nfs,"* | "$share on $local_path (nfs)") matched=true ;;
+		esac
+	done <<<"$mounts"
+	if [ "$matched" != true ]; then
+		error "Could not confirm the NFS mount at $local_path"
+		exit 1
 	fi
 
 	# Add to /etc/fstab if requested
@@ -310,7 +324,7 @@ for i in "${!titles[@]}"; do
 			info "Entry for $share already exists in /etc/fstab. Skipping."
 		else
 			info "Adding entry to /etc/fstab for persistence"
-			execute "Added entry to /etc/fstab" append_to_fstab "$share $local_path nfs $options 0 0"
+			execute "Added entry to /etc/fstab" append_to_fstab "$share $local_path nfs $options 0 0" || exit 1
 		fi
 	fi
 done
