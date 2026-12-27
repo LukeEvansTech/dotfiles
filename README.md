@@ -6,7 +6,7 @@ This repository contains my personal dotfiles and system configuration managed w
 
 This repository includes:
 
-- Shell configuration (zsh, bash)
+- Shell configuration (Zsh, Bash)
 - Git configuration
 - macOS system preferences
 - Package management via Homebrew
@@ -31,9 +31,9 @@ chmod +x setup.sh
 
 This script will:
 
-1. Install Xcode Command Line Tools
+1. Install Xcode command-line tools
 2. Install Homebrew
-3. Install required CLI tools (chezmoi, 1password-cli)
+3. Install required command-line tools (chezmoi, 1password-cli)
 4. Initialize and apply this dotfiles repository
 
 ### Manual Installation
@@ -110,7 +110,7 @@ If you prefer to set up manually:
 ### Package Management
 
 - `.chezmoidata/homebrew.yaml`: Defines packages to install via Homebrew
-  - CLI tools and utilities
+  - Command-line tools and utilities
   - Applications via Homebrew Casks
   - Fonts
 

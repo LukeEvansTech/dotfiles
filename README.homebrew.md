@@ -22,10 +22,10 @@ The package configuration is stored in `.chezmoidata/homebrew.yaml`:
 packages:
   darwin:
     brews:
-      - "git"       # Command-line tools
+      - "git" # Command-line tools
       - "python"
     casks:
-      - "firefox"   # Applications
+      - "firefox" # Applications
       - "visual-studio-code"
 ```
 

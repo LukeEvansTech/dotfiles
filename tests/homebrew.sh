@@ -36,18 +36,18 @@ STUB
 chmod +x "$tmp/bin/brew"
 
 render() {
-  echo "packages: {darwin: {$1}}" >"$tmp/source/.chezmoidata/homebrew.yaml"
-  env -i HOME="$tmp/home" PATH=/usr/bin:/bin "$chezmoi" --source "$tmp/source" \
-    --override-data '{"chezmoi":{"os":"darwin"}}' --refresh-externals=never \
-    execute-template <"$template" >"$tmp/script"
-  test -s "$tmp/script"
+	echo "packages: {darwin: {$1}}" >"$tmp/source/.chezmoidata/homebrew.yaml"
+	env -i HOME="$tmp/home" PATH=/usr/bin:/bin "$chezmoi" --source "$tmp/source" \
+		--override-data '{"chezmoi":{"os":"darwin"}}' --refresh-externals=never \
+		execute-template <"$template" >"$tmp/script"
+	test -s "$tmp/script"
 }
 run() {
-  : >"$tmp/home/calls"
-  : >"$tmp/home/removals"
-  env -i HOME="$tmp/home" PATH="$tmp/bin:/usr/bin:/bin" fail="${1-}" \
-    HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP=1 HOMEBREW_BUNDLE_INSTALL_CLEANUP=1 \
-    /bin/bash "$tmp/script"
+	: >"$tmp/home/calls"
+	: >"$tmp/home/removals"
+	env -i HOME="$tmp/home" PATH="$tmp/bin:/usr/bin:/bin" fail="${1-}" \
+		HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP=1 HOMEBREW_BUNDLE_INSTALL_CLEANUP=1 \
+		/bin/bash "$tmp/script"
 }
 
 initial='brews: [keep, old, git, protected-lib, in-use, same], casks: [old-app]'
@@ -62,9 +62,9 @@ cp "$state" "$tmp/baseline"
 
 render "$later"
 for failure in bundle list deps uses; do
-  if run "$failure"; then exit 1; fi
-  cmp "$tmp/baseline" "$state"
-  [[ ! -s "$tmp/home/removals" ]]
+	if run "$failure"; then exit 1; fi
+	cmp "$tmp/baseline" "$state"
+	[[ ! -s "$tmp/home/removals" ]]
 done
 run
 [[ $(grep -c '^bundle ' "$tmp/home/calls") == 1 ]]
