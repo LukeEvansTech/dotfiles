@@ -38,11 +38,13 @@ brew install --cask 1password-cli
 ### Authenticate
 
 Sign in to 1Password:
+
 ```bash
 op signin
 ```
 
 Or use biometric authentication:
+
 ```bash
 eval $(op signin)
 ```
@@ -52,6 +54,7 @@ eval $(op signin)
 ### Item Structure
 
 Create items in 1Password with:
+
 - **Tag**: `nfs-mount`
 - **Fields**:
   - `server` - NFS server hostname/IP
@@ -67,7 +70,8 @@ Use the field names above when entering the examples. Map `share` to `remote_pat
 **Item Name**: Home Media Server
 
 **Fields**:
-```
+
+```text
 server: nas.home.lan
 share: /volume1/media
 mount_point: /Users/username/mnt/media
@@ -107,6 +111,7 @@ Use version 3 or 4 and decimal digits for buffer sizes, timeout and retransmissi
 The script settings are `DEFAULT_MOUNT_OPTIONS`, `ALLOWED_MOUNT_FLAGS` and `ALLOWED_MOUNT_VALUES`.
 
 ### Basic Options
+
 - `resvport` - Use a reserved port
 - `noatime` - Skip access time updates
 - `nosuid` - Ignore set-user-ID and set-group-ID bits
@@ -117,6 +122,7 @@ The script settings are `DEFAULT_MOUNT_OPTIONS`, `ALLOWED_MOUNT_FLAGS` and `ALLO
 - `nolockd` - Disable lock daemon
 
 ### Network Options
+
 - `noresvport` - Use non-privileged ports
 - `tcp` - Use TCP protocol (recommended)
 - `udp` - Use UDP protocol
@@ -124,28 +130,32 @@ The script settings are `DEFAULT_MOUNT_OPTIONS`, `ALLOWED_MOUNT_FLAGS` and `ALLO
 - `vers=4` - Use NFSv4
 
 ### Reliability Options
+
 - `hard` - Hard mount (recommended for important data)
 - `soft` - Soft mount (timeout and return error)
 - `intr` - Allow interruption of mount operations
 - `bg` - Retry mount in background if it fails
 
 ### Performance Options
+
 - `rsize=8192` - Read buffer size
 - `wsize=8192` - Write buffer size
 - `timeo=900` - Timeout (in tenths of seconds)
 - `retrans=5` - Number of retransmissions
 
 ### macOS Specific
+
 - `nfc` - Use NFS version 4 with Kerberos
 - `noquota` - Disable quota checking
 
 ### Recommended Configuration
 
-```
+```text
 rw,noowners,nolockd,noresvport,hard,bg,intr,rw,tcp,nfc
 ```
 
 This provides:
+
 - Read-write access
 - Ignores Unix ownership (macOS compatibility)
 - No file locking
@@ -177,11 +187,13 @@ chezmoi apply
 ```
 
 Manual execution:
+
 ```bash
 bash ~/.local/share/chezmoi/run_once_setup-nfs-mounts.sh.tmpl
 ```
 
 Force re-run:
+
 ```bash
 chezmoi state delete-bucket --bucket=scriptState
 chezmoi apply
@@ -194,23 +206,27 @@ chezmoi apply
 Set `add_to_fstab: true` in the 1Password item to persist mounts across reboots.
 
 fstab entry format:
-```
+
+```text
 server:/share /mount/point nfs options 0 0
 ```
 
 ### Manual fstab Management
 
 Edit fstab:
+
 ```bash
 sudo vifs
 ```
 
 Add entry:
-```
+
+```text
 nas.local:/export/media /Users/username/mnt/media nfs rw,noowners,nolockd,noresvport,hard,bg,intr,tcp 0 0
 ```
 
 Mount all fstab entries:
+
 ```bash
 sudo mount -a
 ```
@@ -240,6 +256,7 @@ sudo umount ~/mnt/media
 ```
 
 Force unmount:
+
 ```bash
 sudo umount -f ~/mnt/media
 ```
@@ -247,11 +264,13 @@ sudo umount -f ~/mnt/media
 ### Check Mounts
 
 List all mounts:
+
 ```bash
 mount | grep nfs
 ```
 
 Show mount details:
+
 ```bash
 nfsstat -m
 ```
@@ -261,12 +280,14 @@ nfsstat -m
 ### Mount Fails
 
 Check server accessibility:
+
 ```bash
 ping nas.local
 showmount -e nas.local
 ```
 
 Test mount manually:
+
 ```bash
 sudo mount -v -t nfs -o rw nas.local:/export ~/test-mount
 ```
@@ -274,6 +295,7 @@ sudo mount -v -t nfs -o rw nas.local:/export ~/test-mount
 ### Permission Denied
 
 Verify NFS export permissions on server:
+
 ```bash
 # On NFS server
 cat /etc/exports
@@ -285,6 +307,7 @@ Ensure client IP is allowed in server's export configuration.
 ### Stale File Handle
 
 Unmount and remount:
+
 ```bash
 sudo umount -f ~/mnt/media
 sudo mount ~/mnt/media
@@ -293,6 +316,7 @@ sudo mount ~/mnt/media
 ### Mount Point Busy
 
 Find processes using mount:
+
 ```bash
 lsof +D ~/mnt/media
 ```
@@ -302,11 +326,13 @@ Kill processes or wait, then unmount.
 ### 1Password Authentication
 
 Re-authenticate:
+
 ```bash
 op signin --force
 ```
 
 Check CLI access:
+
 ```bash
 op account list
 op item list --tags nfs-mount
@@ -315,12 +341,14 @@ op item list --tags nfs-mount
 ### Network Issues
 
 Check network connectivity:
+
 ```bash
 ping nas.local
 traceroute nas.local
 ```
 
 Test NFS protocol:
+
 ```bash
 rpcinfo -p nas.local
 ```
@@ -363,7 +391,8 @@ rpcinfo -p nas.local
 ### Multiple Servers
 
 Create separate 1Password items for each mount:
-```
+
+```text
 Item 1: Media Server (nas1.local:/media)
 Item 2: Backup Server (nas2.local:/backups)
 Item 3: Work Server (work.local:/projects)
@@ -372,6 +401,7 @@ Item 3: Work Server (work.local:/projects)
 ### Conditional Mounts
 
 Use network detection to mount only when on specific networks:
+
 ```bash
 if [[ "$(networksetup -getairportnetwork en0 | awk '{print $4}')" == "HomeNetwork" ]]; then
   sudo mount ~/mnt/media
@@ -385,11 +415,13 @@ Use macOS Launch Agents to trigger mounts when network connects.
 ### Automount
 
 Enable automount service:
+
 ```bash
 sudo automount -vc
 ```
 
 Configure auto_master:
+
 ```bash
 sudo vi /etc/auto_master
 ```
