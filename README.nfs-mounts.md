@@ -9,7 +9,7 @@ This document explains how to set up NFS mounts using 1Password for credential s
    - Add required fields: `server`, `remote_path`, `local_path`
    - Optional fields: `options`, `add_to_fstab`
 
-2. **Apply configuration**:
+2. **Apply configuration for the first time**:
 
    ```bash
    chezmoi apply
@@ -71,7 +71,9 @@ The script:
 4. Mounts NFS shares
 5. Optionally adds entries to /etc/fstab
 
-To read items from one vault only, set the environment variable `NFS_MOUNT_VAULT` to its name before you run `chezmoi apply`.
+To read items from one vault only, set the environment variable `NFS_MOUNT_VAULT` to its name before running setup.
+
+After adding or correcting an item, changing the vault or declining an earlier confirmation, run `bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"`. This repeats just the mount setup. Chezmoi remembers scripts that succeeded during `chezmoi apply` by content. Changing an item alone leaves that record unchanged.
 
 ## Troubleshooting
 

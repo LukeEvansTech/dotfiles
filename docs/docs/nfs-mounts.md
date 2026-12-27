@@ -180,23 +180,13 @@ The `run_once_setup-nfs-mounts.sh.tmpl` script handles all mount operations.
 
 ### Execution
 
-The script runs automatically when you apply your dotfiles:
+The first `chezmoi apply` runs the setup. Chezmoi remembers successful runs by
+script content, including runs where you declined confirmation. Changing only
+an item or the vault leaves the script unchanged. To repeat just the mount
+setup, run
 
 ```bash
-chezmoi apply
-```
-
-Manual execution:
-
-```bash
-bash ~/.local/share/chezmoi/run_once_setup-nfs-mounts.sh.tmpl
-```
-
-Force re-run:
-
-```bash
-chezmoi state delete-bucket --bucket=scriptState
-chezmoi apply
+bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"
 ```
 
 ## Persistent Mounts (fstab)
