@@ -122,7 +122,7 @@ If you prefer to set up manually:
 ### NFS Mount Automation
 
 - `run_once_setup-nfs-mounts.sh.tmpl`: Automates NFS mount setup using 1Password
-  - Retrieves mount information from 1Password
+  - Retrieves mount information from the 1Password vault named by `NFS_MOUNT_VAULT`
   - Creates mount points
   - Mounts NFS shares
   - Optionally adds entries to /etc/fstab
@@ -175,9 +175,10 @@ Edit `run_once_macos-defaults.sh.tmpl` to change macOS system preferences.
 
 ### Adding NFS Mounts
 
-1. Create a new item in 1Password with tag `nfs-mount`
-2. Add required fields (see `README.nfs-mounts.md` for details)
-3. Run `bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"` to repeat just the mount setup. A successful `chezmoi apply` skips an unchanged script on later runs.
+1. Set `NFS_MOUNT_VAULT` to the name of the 1Password vault for your mounts (see `README.nfs-mounts.md` for details)
+2. Create a new item in that vault with tag `nfs-mount`
+3. Add required fields (see `README.nfs-mounts.md` for details)
+4. Run `bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"` to repeat just the mount setup. A successful `chezmoi apply` skips an unchanged script on later runs.
 
 ## Maintenance
 

@@ -49,11 +49,24 @@ Or use biometric authentication:
 eval $(op signin)
 ```
 
+### Choose the Vault
+
+The script reads items from one vault, named by the environment variable `NFS_MOUNT_VAULT`.
+Choose a vault that only you can edit. Set the variable on each machine in a file that these
+dotfiles do not manage, for example `~/.zprofile`:
+
+```bash
+export NFS_MOUNT_VAULT="<vault name>"
+```
+
+Open a new terminal so that the variable is set, then run the setup as described in
+[Execution](#execution). Quotes keep a name with spaces in one piece.
+
 ## Creating Mount Entries
 
 ### Item Structure
 
-Create items in 1Password with:
+Create items in the vault named by `NFS_MOUNT_VAULT` with:
 
 - **Tag**: `nfs-mount`
 - **Fields**:
@@ -82,7 +95,7 @@ add_to_fstab: true
 ### Using 1Password GUI
 
 1. Open 1Password
-2. Create new item (type: Secure Note or Server)
+2. Create new item (type: Secure Note or Server) in the vault named by `NFS_MOUNT_VAULT`
 3. Add tag: `nfs-mount`
 4. Add fields as shown above
 5. Save
@@ -92,6 +105,7 @@ add_to_fstab: true
 ```bash
 # Create template
 op item create \
+  --vault="$NFS_MOUNT_VAULT" \
   --category="Secure Note" \
   --title="NFS Mount Name" \
   --tags="nfs-mount" \
@@ -171,7 +185,7 @@ The `run_once_setup-nfs-mounts.sh.tmpl` script handles all mount operations.
 
 ### Script Features
 
-1. **Discovery** - Finds all `nfs-mount` tagged items in 1Password
+1. **Discovery** - Finds the `nfs-mount` tagged items in the vault named by `NFS_MOUNT_VAULT`
 2. **Validation** - Verifies server accessibility
 3. **Mount Point Creation** - Creates directories if needed
 4. **Mounting** - Mounts NFS shares with specified options
@@ -188,6 +202,15 @@ setup, run
 ```bash
 bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"
 ```
+
+When `NFS_MOUNT_VAULT` is not set, the script reads no items, changes nothing, prints
+what to set and ends with an error. `chezmoi apply` reports that error and starts the
+script again on the next apply. Existing mounts and `/etc/fstab` entries stay as they are.
+
+A new version of the script runs again at the next `chezmoi apply` on every machine. With
+the vault set, it lists the mounts and asks for confirmation as usual. Without it, the
+script stops with the message above. On a machine that needs no NFS mounts, name a vault
+without tagged items, and the script finishes without changes.
 
 ## Persistent Mounts (fstab)
 
@@ -325,7 +348,7 @@ Check CLI access:
 
 ```bash
 op account list
-op item list --tags nfs-mount
+op item list --tags nfs-mount --vault "$NFS_MOUNT_VAULT"
 ```
 
 ### Network Issues

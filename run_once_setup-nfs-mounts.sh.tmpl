@@ -24,11 +24,12 @@
 #     local_path must be below a directory in ALLOWED_MOUNT_PARENTS (see Settings).
 #     README.nfs-mounts.md lists all field rules.
 #
-# Optional environment variable:
-#   NFS_MOUNT_VAULT: read items from this 1Password vault only
+# Required environment variable:
+#   NFS_MOUNT_VAULT: name of the 1Password vault that holds the items. The script
+#   reads items from this vault only and stops before any change if it is not set.
 #
 # "To add new NFS mounts:"
-# "1. Create a new item in 1Password with the tag 'nfs-mount'"
+# "1. Create a new item in the vault named by NFS_MOUNT_VAULT with the tag 'nfs-mount'"
 # "2. Add the following fields:"
 # "   - server: NFS server address"
 # "   - remote_path: Path on the NFS server"
@@ -197,6 +198,14 @@ if ! command -v jq >/dev/null 2>&1; then
 	exit 1
 fi
 
+# Check for the vault name before the first call to 1Password
+if [[ ! ${NFS_MOUNT_VAULT:-} =~ [^[:space:]] ]]; then
+	error "NFS_MOUNT_VAULT is not set. No items were read and nothing was changed."
+	info "Name the 1Password vault that holds your NFS mounts, for example in ~/.zprofile: export NFS_MOUNT_VAULT=\"<vault name>\""
+	info "Then open a new terminal and run: bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""
+	exit 1
+fi
+
 # Check for 1Password authentication
 if ! op account list >/dev/null 2>&1; then
 	error "1Password CLI is not authenticated. Please sign in first."
@@ -207,13 +216,8 @@ fi
 # --- Retrieve NFS Mount Information from 1Password --------------------------
 info "Retrieving NFS mount information from 1Password..."
 
-vault_args=()
-if [ -n "${NFS_MOUNT_VAULT:-}" ]; then
-	vault_args=(--vault "$NFS_MOUNT_VAULT")
-fi
-
-# Get all items with the tag "nfs-mount"
-if ! nfs_items=$(op item list --tags "nfs-mount" "${vault_args[@]}" --format json) ||
+# Get the items with the tag "nfs-mount" from the named vault
+if ! nfs_items=$(op item list --tags "nfs-mount" --vault "$NFS_MOUNT_VAULT" --format json) ||
 	! items=$(jq -cs 'if length == 1 and (.[0] | type == "array") then .[0][] else error("expected a list") end' <<<"$nfs_items"); then
 	error "Could not read the list of NFS mounts. Check access and retry."
 	exit 1
@@ -237,7 +241,7 @@ while read -r item; do
 	item_title="${item_title//[[:cntrl:]]/ }"
 
 	# Get detailed item information
-	if ! item_details=$(op item get "$item_id" "${vault_args[@]}" --format json </dev/null) ||
+	if ! item_details=$(op item get "$item_id" --vault "$NFS_MOUNT_VAULT" --format json </dev/null) ||
 		! jq -e '.fields | type == "array"' <<<"$item_details" >/dev/null; then
 		error "Could not read a mount item. Check access and retry."
 		exit 1
@@ -390,7 +394,7 @@ echo
 echo "✅ NFS mount setup complete!"
 echo
 echo "To add new NFS mounts:"
-echo "1. Create a new item in 1Password with the tag 'nfs-mount'"
+echo "1. Create a new item in the vault named by NFS_MOUNT_VAULT with the tag 'nfs-mount'"
 echo "2. Add the required fields (server, remote_path, local_path)"
 echo "   local_path must be below one of: ${ALLOWED_MOUNT_PARENTS[*]}"
 echo "3. Run bash \"\$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl\""

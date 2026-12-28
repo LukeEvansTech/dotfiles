@@ -4,16 +4,32 @@ This document explains how to set up NFS mounts using 1Password for credential s
 
 ## Quick Start
 
-1. **Store mount details in 1Password**:
-   - Create a Secure Note with tag `nfs-mount`
+1. **Name the vault**: set `NFS_MOUNT_VAULT` on each machine (see [Choosing the Vault](#choosing-the-vault))
+
+2. **Store mount details in 1Password**:
+   - Create a Secure Note with tag `nfs-mount` in that vault
    - Add required fields: `server`, `remote_path`, `local_path`
    - Optional fields: `options`, `add_to_fstab`
 
-2. **Apply configuration for the first time**:
+3. **Apply configuration for the first time**:
 
    ```bash
    chezmoi apply
    ```
+
+## Choosing the Vault
+
+The script reads items from one 1Password vault, named by the environment variable `NFS_MOUNT_VAULT`. Choose a vault that only you can edit. Set the variable on each machine in a file that these dotfiles do not manage, for example `~/.zprofile`:
+
+```bash
+export NFS_MOUNT_VAULT="<vault name>"
+```
+
+Open a new terminal, then run setup. Quotes keep a name with spaces in one piece.
+
+Without the variable, the script reads no items, changes nothing, prints what to set and ends with an error. `chezmoi apply` reports that error and starts the script again on the next apply. Existing mounts and `/etc/fstab` entries stay as they are.
+
+A new version of the script also runs again at the next `chezmoi apply` on every machine. With the vault set, it lists the mounts and asks for confirmation as usual. On a machine that needs no NFS mounts, name a vault without tagged items, and the script finishes without changes.
 
 ## 1Password Item Setup
 
@@ -65,25 +81,24 @@ Fields:
 
 The script:
 
-1. Retrieves items with tag `nfs-mount` from 1Password and checks their fields
+1. Retrieves items with tag `nfs-mount` from the vault in `NFS_MOUNT_VAULT` and checks their fields
 2. Shows the mounts and asks for confirmation
 3. Creates local mount points if needed
 4. Mounts NFS shares
 5. Optionally adds entries to /etc/fstab
 
-To read items from one vault only, set the environment variable `NFS_MOUNT_VAULT` to its name before running setup.
-
 After adding or correcting an item, changing the vault or declining an earlier confirmation, run `bash "$(chezmoi source-path)/run_once_setup-nfs-mounts.sh.tmpl"`. This repeats just the mount setup. Chezmoi remembers scripts that succeeded during `chezmoi apply` by content. Changing an item alone leaves that record unchanged.
 
 ## Troubleshooting
 
+- **`NFS_MOUNT_VAULT` is not set**: Name the vault as described in [Choosing the Vault](#choosing-the-vault), then run setup again
 - **Authentication**: Run `op signin` before using the script
 - **Permissions**: Script requires sudo access for mounting
 - **Logs**: Check console output for error messages
 
 ## Management
 
-- **Add mount**: Create new 1Password item with tag `nfs-mount`
+- **Add mount**: Create new 1Password item with tag `nfs-mount` in the vault named by `NFS_MOUNT_VAULT`
 - **Remove mount**:
   1. Delete 1Password item
   2. Unmount: `sudo umount /path/to/mount`
