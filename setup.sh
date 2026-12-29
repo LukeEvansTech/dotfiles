@@ -110,24 +110,28 @@ else
   log_info "Homebrew already installed."
 fi
 
-# Array of packages to install before Chezmoi dotfiles
+# Packages to install before Chezmoi dotfiles, as <package>:<command it provides>
 section "Installing Required CLI Tools"
 pre_chezmoi_packages=(
-  "chezmoi"
-  "1password-cli"
-  "powershell"  # PowerShell for cross-platform scripting
+  "chezmoi:chezmoi"
+  "1password-cli:op"
+  "powershell:pwsh"  # PowerShell for cross-platform scripting
   # Add more packages here as needed
 )
 
 # Install packages
-for package in "${pre_chezmoi_packages[@]}"; do
-  # Extract command name - typically it's the package name without "-cli" suffix
-  command_name="${package%-cli}"
+for entry in "${pre_chezmoi_packages[@]}"; do
+  package="${entry%%:*}"
+  command_name="${entry#*:}"
   
   if ! command_exists "$command_name"; then
     log_info "$package not found, installing..."
     if ! brew install "$package"; then
       log_error "Failed to install $package. Please install manually and run this script again."
+      exit 1
+    fi
+    if ! command_exists "$command_name"; then
+      log_error "$package was installed, but its command $command_name was not found on PATH. Please check the installation and run this script again."
       exit 1
     fi
     log_success "$package installed."
